@@ -2581,11 +2581,20 @@ class MainWindow(mainwindow_cls):
 
     def run_next_dir(self) -> None:
         if len(self.exec_dirs) == 0:
-            self.imsave_thread.wait_for_saves(None)
+            saves_drained = self.imsave_thread.wait_for_saves(None)
             LOGGER.info(f'finished translating all dirs, please enter next dirs to translate (separated by comma). enter "exit" to quit app.')
             new_exec_dirs = input()
             if new_exec_dirs.strip().lower() == 'exit':
                 LOGGER.info(f'exiting app...')
+                # LX runs each page in a dedicated headless subprocess. Qt 6.12
+                # on Debian 13 can SIGSEGV in native teardown after all outputs
+                # are saved. Only skip teardown at this explicit clean exit;
+                # incomplete/failed writes return nonzero, and the parent still
+                # validates the project, masks, render, dimensions and text.
+                if shared.HEADLESS and os.getenv('BT_LX_MOBILE_QUALITY') == '1':
+                    clean = saves_drained and not self.imsave_thread.failed_paths
+                    LOGGER.info('LX headless worker exit: %s', 'complete' if clean else 'save failed')
+                    os._exit(0 if clean else 1)
                 self.app.quit()
                 return
             self.run_batch(new_exec_dirs)

@@ -255,7 +255,7 @@ class TightWhiteOutlineAPI(unittest.TestCase):
         d.line((10,115,300,5),fill='white',width=2)
         overlay=Image.new('RGBA',(w*scale,h*scale),(0,0,0,0))
         font=ImageFont.truetype(str(Path(__file__).resolve().parents[1] /
-                                    'mobile/assets/fonts/Bangers-Regular.ttf'),48*scale)
+                                    'backend/fonts/bangers/Bangers-Regular.ttf'),48*scale)
         ImageDraw.Draw(overlay).text((50*scale,22*scale),'OUTLINE!',font=font,fill='black',
                                      stroke_width=4*scale,stroke_fill='white')
         overlay=overlay.resize((w,h),Image.Resampling.LANCZOS)
