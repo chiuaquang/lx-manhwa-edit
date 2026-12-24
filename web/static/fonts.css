@@ -1,0 +1,61 @@
+/* SnowBear font library, isolated from the rest of LX application. */
+.lx-fonts {
+  --lf-bg:#101827; --lf-card:#182c3e; --lf-border:#36566c; --lf-accent:#a7dff7;
+  --lf-ink:#eaf4fd; --lf-sub:#a5bdcf; --lf-warn:#ffd38a; --lf-good:#a7ebd2;
+  color:var(--lf-ink); background:var(--lf-bg); padding:18px; border-radius:22px;
+  min-width:0; min-height:60vh; font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+  box-sizing:border-box; line-height:1.45;
+}
+.lx-fonts *{box-sizing:border-box}
+.lx-fonts h2,.lx-fonts h3,.lx-fonts p{margin:0}
+.lx-font-heading{display:flex;align-items:center;gap:14px;margin-bottom:20px}
+.lx-font-heading-copy{min-width:0;flex:1}
+.lx-font-heading h2{font-size:clamp(22px,4vw,32px);line-height:1.2;font-weight:800}
+.lx-font-heading p{color:var(--lf-sub);font-size:14px;margin-top:4px}
+.lx-fonts button,.lx-fonts input,.lx-fonts textarea{font:inherit}
+.lx-fonts button{cursor:pointer}
+.lx-fonts button:disabled{opacity:.48;cursor:not-allowed}
+.lx-font-back,.lx-font-secondary,.lx-font-filter{color:var(--lf-accent);background:#1c3447;border:1px solid var(--lf-border);border-radius:12px;padding:10px 15px;min-height:44px}
+.lx-font-back{font-size:24px;line-height:1;min-width:46px;padding:10px}
+.lx-font-primary{border:1px solid transparent;border-radius:13px;padding:11px 16px;font-weight:750;color:#132939;background:var(--lf-accent);min-height:44px}
+.lx-font-primary:hover:not(:disabled){background:#c7edff}
+.lx-font-secondary:hover:not(:disabled),.lx-font-filter:hover{background:#24465e}
+.lx-fonts :focus-visible{outline:3px solid #74c9ef;outline-offset:2px}
+.lx-font-import-button{display:block;width:100%;margin:0 0 14px;font-size:16px}
+.lx-font-input{width:100%;border:1px solid var(--lf-border);border-radius:12px;padding:12px;background:var(--lf-card);color:var(--lf-ink);font-size:16px;min-width:0}
+.lx-font-input::placeholder{color:#86a4ba}
+.lx-font-filters{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.lx-font-filter{flex:1 0 auto;min-width:70px;font-size:14px;font-weight:650;min-height:38px;padding:7px 11px}
+.lx-font-filter.active{background:#254e65;border-color:#8bd4f2;color:#d5f2ff}
+.lx-font-preview-label{color:var(--lf-sub);font-size:13px;display:block;margin-bottom:10px}
+.lx-font-sample{display:block;margin-top:5px;resize:vertical;font-size:14px;min-height:65px}
+.lx-font-status{margin:10px 0;color:var(--lf-sub);font-size:14px;min-height:1em;overflow-wrap:anywhere}
+.lx-font-status:empty{margin:0;min-height:0}
+.lx-font-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px}
+.lx-font-card{background:var(--lf-card);border:1px solid var(--lf-border);border-radius:17px;padding:14px;min-width:0}
+.lx-font-card.lx-font-selected{border:2px solid #83cdeb;padding:13px}
+.lx-font-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:12px}
+.lx-font-card-heading h3{font-size:18px;line-height:1.25;overflow-wrap:anywhere}
+.lx-font-muted{color:var(--lf-sub);font-size:13px;overflow-wrap:anywhere}
+.lx-font-chip{color:#c3edff;background:#254b60;border-radius:20px;white-space:nowrap;font-size:10px;font-weight:800;padding:5px 8px}
+.lx-font-preview{display:grid;place-content:center;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;color:#101010;min-height:120px;border-radius:12px;padding:18px 10px;font-size:clamp(18px,4vw,24px);line-height:1.4;margin-bottom:11px}
+.lx-font-badge{display:inline-flex;gap:5px;font-size:12px;line-height:1.4;padding:5px 8px;border-radius:8px;background:#254151;overflow-wrap:anywhere}
+.lx-font-ok{color:var(--lf-good)}
+.lx-font-warn,.lx-font-error{color:var(--lf-warn)}
+.lx-font-missing-text{font-size:12px;color:var(--lf-warn);margin:6px 0!important}
+.lx-font-card-actions{display:flex;gap:8px;margin-top:12px}
+.lx-font-card-actions .lx-font-primary{flex:1}
+.lx-font-empty{color:var(--lf-sub);padding:25px;text-align:center}
+.lx-font-drop{border:2px dashed #517c93;display:flex;align-items:center;flex-direction:column;gap:8px;text-align:center;padding:24px 16px;border-radius:16px;background:#193447}
+.lx-font-drop.drag{border-color:#a7dff7;background:#245269}
+.lx-font-drop strong{font-size:19px}
+.lx-font-drop small{color:var(--lf-sub);font-size:13px}
+.lx-font-drop-icon{font-size:30px;color:var(--lf-accent);line-height:1.1}
+.lx-font-drop button{margin-top:8px;min-width:140px}
+.lx-font-detected{display:grid;gap:8px;margin:16px 0}
+.lx-font-detected h3{font-size:18px}
+.lx-font-candidate{display:flex;align-items:center;gap:13px;border:1px solid var(--lf-border);background:var(--lf-card);border-radius:13px;padding:12px;cursor:pointer}
+.lx-font-candidate input{appearance:auto;flex-shrink:0;accent-color:var(--lf-accent);width:20px;height:20px}
+.lx-font-candidate-copy{min-width:0;display:grid;justify-items:start;gap:4px}
+.lx-font-candidate-copy strong,.lx-font-candidate-copy small{overflow-wrap:anywhere;max-width:100%}
+@media(max-width:420px){.lx-fonts{padding:13px;border-radius:15px}.lx-font-grid{grid-template-columns:1fr}.lx-font-heading{gap:9px}.lx-font-card-actions button{padding:9px 12px}}

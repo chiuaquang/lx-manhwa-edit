@@ -1,0 +1,31 @@
+name: Web and server source backup
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/server-source-backup.yml'
+      - 'web/**'
+      - 'backend/**'
+      - 'engine/source/**'
+      - 'scripts/**'
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Archive web and server source
+        run: |
+          set -e
+          mkdir -p snapshot
+          name="LX-Manhwa-Edit-Web-Source-${GITHUB_SHA:0:7}.zip"
+          git archive --format=zip --prefix=lx-manhwa-edit-web/ -o "snapshot/$name" "$GITHUB_SHA"
+          (cd snapshot && sha256sum "$name" > "$name.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LX-Manhwa-Edit-Web-Source
+          path: snapshot/*
+          retention-days: 7
