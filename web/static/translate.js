@@ -63,7 +63,7 @@ function validatedBlocks(value,page){
     return b;
   })
 }
-async function submitPage(page,{provider='google',source='auto',style='manhwa',dictionary=null,signal,onProgress=()=>{}}){
+async function submitPage(page,{provider='google',source='auto',style='manhwa',dictionary=null,warmSession=null,signal,onProgress=()=>{},onAccepted=()=>{}}){
   let id=null;const started=Date.now(),isOCR=provider==='ocr-only';
   const editable=supportsLayers(page);
   if(isOCR&&!editable)throw new Error('AI riêng hỗ trợ ảnh tối đa 12 MP và mỗi chiều tối đa 16000 px.');
@@ -72,23 +72,25 @@ async function submitPage(page,{provider='google',source='auto',style='manhwa',d
   const form=()=>{
     const f=new FormData();f.append('image',page.original,page.name||'page.png');f.append('provider',provider);f.append('source_lang',source);
     f.append('font_style',style);f.append('editable',String(editable));
+    if(warmSession)f.append('warm_session',warmSession);
     if(dictionary&&!isOCR&&(dictionary.terms?.length||dictionary.characters))f.append('dictionary',JSON.stringify(dictionary));
     return f;
   };
   try{
     let submission;
-    for(let n=0;n<4;n++){
+    while(true){
       alive(signal);onProgress('starting',Math.floor((Date.now()-started)/1000));
       // Retry only an explicit 429 refusal, never a lost upload.
       submission=await timedFetch('/translate/jobs',{method:'POST',headers:auth,body:form()},60000,signal);
       if(submission.status!==429)break;
-      if(n===3)throw new Error(errorFor(429));
-      onProgress('queued',Math.floor((Date.now()-started)/1000));await delay(10000)
+      if(Date.now()-started>300000)throw new Error('Máy chủ bận quá 5 phút. Trang đã dịch được giữ nguyên.');
+      const wait=Number(submission.headers.get('Retry-After'))||10;
+      onProgress('queued',Math.floor((Date.now()-started)/1000));await delay(Math.max(2,Math.min(30,wait))*1000)
     }
     if(submission.status!==202)throw new Error(errorFor(submission.status));
     const j=await submission.json();
     if(typeof j.id!=='string'||!/^[a-f0-9]{48}$/.test(j.id))throw new Error('Mã tác vụ không hợp lệ.');
-    id=j.id;
+    id=j.id;onAccepted();
     let disconnectedSince=null;
     while(true){
       alive(signal);
@@ -106,7 +108,7 @@ async function submitPage(page,{provider='google',source='auto',style='manhwa',d
       onProgress(state.stage||stageLabel(state.state),state.elapsed_seconds??Math.floor((Date.now()-started)/1000));
       if(state.state==='done')break;
       if(state.state==='failed'||state.state==='cancelled')throw new Error(errorFor(state.http_status||502));
-      await delay(4000)
+      await delay(1500)
     }
     const res=await timedFetch('/translate/jobs/'+id+'/result',{headers:auth},90000,signal);
     if(!res.ok)throw new Error(errorFor(res.status));
@@ -174,11 +176,11 @@ async function privateBatch(config,group,dictionary,source,signal){
   }
   return group.map((_,i)=>byId.get(i));
 }
-export async function translatePage(page,settings,{signal,onProgress=()=>{},renderTranslatedPage}={}){
+export async function translatePage(page,settings,{signal,onProgress=()=>{},onAccepted=()=>{},renderTranslatedPage}={}){
   const provider=settings.provider,dictionary=settings.dictionary;
-  if(!PRIVATE_PROVIDERS[provider])return submitPage(page,{provider,source:settings.source,style:settings.style,dictionary,signal,onProgress});
+  if(!PRIVATE_PROVIDERS[provider])return submitPage(page,{provider,source:settings.source,style:settings.style,dictionary,warmSession:settings.warmSession,signal,onProgress,onAccepted});
   if(!renderTranslatedPage)throw new Error('Trình chèn chữ AI riêng chưa sẵn sàng.');
-  const result=await submitPage(page,{provider:'ocr-only',source:settings.source,style:settings.style,signal,onProgress});
+  const result=await submitPage(page,{provider:'ocr-only',source:settings.source,style:settings.style,warmSession:settings.warmSession,signal,onProgress,onAccepted});
   const blocks=result.blocks,translated=[];
   for(let i=0;i<blocks.length;){
     alive(signal);const group=[];let size=0;

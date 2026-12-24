@@ -1,7 +1,7 @@
 import {openDB,loadSeries,listChapters,createSeries,updateDictionary,createChapter,getChapter,savePage,renameChapter,importFiles,exportChapter,normalizeTitle} from './series.js?v=20261224-3';
 import {openEditor,renderTranslatedPage} from './editor.js?v=20261224-3';
 import {openFonts,selectedFont} from './fonts.js?v=20261224-3';
-import {translatePage,stageLabel,PRIVATE_PROVIDERS,directRequest} from './translate.js?v=20261224-3';
+import {translatePage,stageLabel,PRIVATE_PROVIDERS,directRequest} from './translate.js?v=20261224-7';
 const $=id=>document.getElementById(id);
 const view=$('view'),modal=$('modal'),modalForm=$('modal-form'),editorHost=$('editor');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -85,17 +85,36 @@ async function translateChapter(force=false){
  const provider=settings.provider,config=privateConfigs[provider];
  if(PRIVATE_PROVIDERS[provider]){if(!config){privateDialog(provider);return}if(!confirm('AI '+PRIVATE_PROVIDERS[provider].label+' sẽ dịch '+targets.length+' trang. Có thể tính phí. Tiếp tục?'))return}
  const controller=new AbortController();busy={controller,chapterId:c.id};seenStage=new Set();lastPage=-1;
- const dictionary=seriesBy(c.seriesId)?.dictionary,opts={provider,source:settings.source,style:settings.style,dictionary,privateConfig:config};
+ const dictionary=seriesBy(c.seriesId)?.dictionary,opts={warmSession:Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''),provider,source:settings.source,style:settings.style,dictionary,privateConfig:config};
  // Disable all mutable controls for the current job, but keep cancellation.
  view.innerHTML=chapterView(c);bindSettings();
- try{for(const i of targets){if(controller.signal.aborted)break;const done=c.pages.filter(p=>p.complete).length;
- const result=await translatePage(c.pages[i],opts,{signal:controller.signal,onProgress:(stage,sec)=>liveProgress(done,c.pages.length,i,stage,sec),renderTranslatedPage});
- if(c.pages[i].complete&&!result.complete)continue; // preserve an already successful page
- await persistPage(c,i,{preview:result.preview,clean:result.clean,blocks:result.blocks,complete:result.complete});
+ // Queue at most one page ahead. The server still runs one heavy model;
+ // overlap upload/download with inference and keep chapter ordering.
+ const ahead=!PRIVATE_PROVIDERS[provider],pending=new Map(),accepted=new Set(),latest=new Map();let pos=0;
+ const show=(p,stage,sec)=>{if(pos===p&&!controller.signal.aborted)liveProgress(c.pages.filter(x=>x.complete).length,c.pages.length,targets[p],stage,sec)};
+ const launch=p=>{
+   if(p>=targets.length||pending.has(p)||controller.signal.aborted)return;
+   const i=targets[p];
+   const promise=translatePage(c.pages[i],opts,{signal:controller.signal,renderTranslatedPage,
+     onProgress:(stage,sec)=>{latest.set(p,[stage,sec]);show(p,stage,sec)},
+     onAccepted:()=>{accepted.add(p);if(ahead&&p===pos)launch(p+1)}
+   }).then(result=>({result}),error=>({error}));
+   pending.set(p,promise);
+ };
+ try{for(pos=0;pos<targets.length;pos++){
+   if(controller.signal.aborted)break;
+   launch(pos);if(latest.has(pos))show(pos,...latest.get(pos));
+   if(ahead&&accepted.has(pos))launch(pos+1);
+   const {result,error}=await pending.get(pos);pending.delete(pos);
+   accepted.delete(pos);latest.delete(pos);
+   if(error)throw error;
+   const i=targets[pos];
+   if(c.pages[i].complete&&!result.complete)continue;
+   await persistPage(c,i,{preview:result.preview,clean:result.clean,blocks:result.blocks,complete:result.complete});
  }
  const done=c.pages.filter(p=>p.complete).length;toast(controller.signal.aborted?'Đã dừng; giữ trang đã dịch.':done===c.pages.length?'Đã dịch hoàn tất chapter.':`Đã xử lý ${done}/${c.pages.length} trang hoàn tất. Trang còn lại cần kiểm tra.`,done!==c.pages.length)
- }catch(e){toast(controller.signal.aborted?'Đã hủy. Trang đã lưu được giữ nguyên.':e.message||'Lỗi dịch trang.',!controller.signal.aborted)}
- finally{busy=null;render()}
+ }catch(e){const cancelled=controller.signal.aborted;controller.abort();toast(cancelled?'Đã hủy. Trang đã lưu được giữ nguyên.':e.message||'Lỗi dịch trang.',!cancelled)}
+ finally{if(pending.size){controller.abort();await Promise.allSettled(pending.values())}busy=null;render()}
 }
 function downloadBlob(blob,name){if(!blob)return;const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name.replace(/[\\/:*?"<>|]/g,'_');document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000)}
 async function downloadChapter(id){if(id==='quick')return toast('Lưu phiên vào bộ truyện trước khi xuất ZIP.',true);

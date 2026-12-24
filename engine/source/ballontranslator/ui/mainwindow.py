@@ -2583,6 +2583,34 @@ class MainWindow(mainwindow_cls):
         if len(self.exec_dirs) == 0:
             saves_drained = self.imsave_thread.wait_for_saves(None)
             LOGGER.info(f'finished translating all dirs, please enter next dirs to translate (separated by comma). enter "exit" to quit app.')
+            if shared.HEADLESS and os.getenv('BT_LX_WARM_WORKER') == '1':
+                # This private protocol is used only by the single locked web
+                # worker, after the project and its image writes are complete.
+                import select
+                if not saves_drained or self.imsave_thread.failed_paths:
+                    os._exit(1)
+                marker = Path(self.imgtrans_proj.directory) / '.lx-warm-complete'
+                marker.touch()
+                # Do not retain a warmed model indefinitely when a chapter
+                # finishes, the client disconnects, or the API restarts.
+                if not select.select([sys.stdin], [], [], 25)[0]:
+                    os._exit(0)
+                line = sys.stdin.readline()
+                if not line:
+                    os._exit(0)
+                try:
+                    import json
+                    command = json.loads(line)
+                    for key, field in (('BT_LX_JOB_PROGRESS','progress'),
+                                       ('BT_LX_SERIES_DICTIONARY','dictionary')):
+                        if command[field]:
+                            os.environ[key] = command[field]
+                        else:
+                            os.environ.pop(key,None)
+                    self.run_batch(command['folder'])
+                    return
+                except (ValueError, KeyError, TypeError, OSError):
+                    os._exit(1)
             new_exec_dirs = input()
             if new_exec_dirs.strip().lower() == 'exit':
                 LOGGER.info(f'exiting app...')

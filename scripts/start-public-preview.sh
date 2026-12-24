@@ -24,6 +24,7 @@ if [[ -z "$preview_inpainter" ]]; then
     preview_inpainter=opencv-tela
   fi
 fi
+export LX_WARM_ENGINE="${LX_WARM_ENGINE:-1}"
 export LX_NATIVE_INPAINT_RETRY="${LX_NATIVE_INPAINT_RETRY:-1}"
 export LX_SCREENTONE_RESTORE="${LX_SCREENTONE_RESTORE:-1}"
 export LX_PUBLIC_NEURAL_INPAINT="${LX_PUBLIC_NEURAL_INPAINT:-1}"

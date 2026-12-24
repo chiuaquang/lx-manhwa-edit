@@ -9,6 +9,7 @@ from mobile_render import compose_page, PRESET_FILES
 from mobile_cleanup import restore_screen_tone
 from editor_worker import native_crop_bounds
 from progress_state import progress_path, write_progress
+from warm_engine import engine as warm_engine, WarmEngine
 
 app = FastAPI(title='BallonsTranslator Mobile MVP')
 lock = Lock()
@@ -186,7 +187,7 @@ def health():
     return {'status': 'ok', 'mode': mode, 'engine_configured': configured, 'token_configured': bool(os.getenv('BT_TOKEN')), 'engine_verified': False}
 
 @app.post('/translate')
-def translate(image: UploadFile = File(...), authorization: str = Header(default=''), provider: str = Form('google'), font_style: str = Form('manhwa'), source_lang: str = Form('auto'), editable: bool = Form(False), dictionary: str = Form('')):
+def translate(image: UploadFile = File(...), authorization: str = Header(default=''), provider: str = Form('google'), font_style: str = Form('manhwa'), source_lang: str = Form('auto'), editable: bool = Form(False), dictionary: str = Form(''), warm_session: str = Form('')):
     token = os.getenv('BT_TOKEN', '')
     if not token or not secrets.compare_digest(authorization, 'Bearer '+token):
         raise HTTPException(401, 'Unauthorized')
@@ -237,6 +238,7 @@ def translate(image: UploadFile = File(...), authorization: str = Header(default
         with tempfile.TemporaryDirectory(prefix='bt-') as tmp:
             started=time.monotonic()
             retry_used=False
+            warm_hit=False
             folder=Path(tmp)/'pages'; folder.mkdir()
             spans = native_page_spans(source) if source_lang in ('en','pt') else [(0,source.height)]
             for i,(a,b) in enumerate(spans):
@@ -256,7 +258,11 @@ def translate(image: UploadFile = File(...), authorization: str = Header(default
                     run_env['BT_LX_SERIES_DICTIONARY']=str(dict_path)
                 if progress_path.get():run_env['BT_LX_JOB_PROGRESS']=progress_path.get()
                 write_progress('detect')
-                subprocess.run([os.getenv('BT_PYTHON',sys.executable),'-m','ballontranslator','--headless','--exec_dirs',str(folder),'--config',str(local_config)],cwd=root,input=b'exit\n',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=600,check=True,env=run_env)
+                if WarmEngine.eligible(warm_session,provider):
+                    warm_hit=warm_engine.run(warm_session,folder,local_config,root,run_env,dictionary_data)
+                else:
+                    warm_engine.stop()
+                    subprocess.run([os.getenv('BT_PYTHON',sys.executable),'-m','ballontranslator','--headless','--exec_dirs',str(folder),'--config',str(local_config)],cwd=root,input=b'exit\n',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=600,check=True,env=run_env)
                 write_progress('render')
             except (subprocess.SubprocessError,OSError,ValueError,TypeError,AttributeError) as exc:
                 logging.getLogger(__name__).error('Engine failure: %s (exit=%s)', type(exc).__name__, getattr(exc, 'returncode', None))
@@ -293,6 +299,8 @@ def translate(image: UploadFile = File(...), authorization: str = Header(default
                             output=compose_page(original,clean_page,page_mask,page_blocks,font_style,ocr_only=ocr_only)
                             if output.unsafe_skipped and not retry_used and os.getenv('LX_NATIVE_INPAINT_RETRY')=='1':
                                 retry_used=True
+                                # Neural retry needs the memory budget of the whole server.
+                                warm_engine.stop()
                                 write_progress('refine')
                                 # Try a second installed neural architecture if
                                 # the default candidate still fails validation.
@@ -343,7 +351,7 @@ def translate(image: UploadFile = File(...), authorization: str = Header(default
                         if item:blocks.append(item)
             # Report identical output honestly: it can mean a page without text or a failed OCR/translator.
             changed = '1' if ImageChops.difference(source, rendered).getbbox() else '0'
-            headers={'X-BT-Mode':'engine','X-BT-Changed':changed}
+            headers={'X-BT-Mode':'engine','X-BT-Changed':changed,'X-BT-Warm':'1' if warm_hit else '0'}
             if ocr_only:headers['X-BT-Provider']='ocr-only'
             if use_mobile:
                 headers.update({'X-BT-Blocks-Rendered':str(rendered_count),'X-BT-Blocks-Skipped':str(skipped),'X-BT-Blocks-Unsafe':str(unsafe)})
@@ -353,6 +361,9 @@ def translate(image: UploadFile = File(...), authorization: str = Header(default
                 return Response(json.dumps({'width':source.width,'height':source.height,'clean':png64(background),'blocks':blocks, **({} if ocr_only else {'preview':png64(rendered)})},ensure_ascii=False),media_type='application/json',headers=headers)
             buf=io.BytesIO(); rendered.save(buf,format='PNG')
             return Response(buf.getvalue(),media_type='image/png',headers=headers)
+    except BaseException:
+        warm_engine.stop()
+        raise
     finally: lock.release()
 
 def editor_block(block,width,height,offset,index):
@@ -589,6 +600,7 @@ def edit_inpaint(image: UploadFile=File(...), mask: UploadFile=File(...), method
             raise HTTPException(413,'Choose a smaller inpaint region on the free CPU server')
     if not lock.acquire(blocking=False): raise HTTPException(429,'Engine busy')
     try:
+        warm_engine.stop()
         with tempfile.TemporaryDirectory(prefix='bt-edit-') as tmp:
             p=Path(tmp); source.save(p/'image.png');selection.save(p/'mask.png')
             try:
@@ -721,6 +733,7 @@ def edit_translate(text: str=Form(...), model: str=Form('Index-Translate-35B-A3B
             raise HTTPException(503,'Google translator engine not configured')
         if not lock.acquire(blocking=False):raise HTTPException(429,'Engine busy')
         try:
+            warm_engine.stop()
             with tempfile.TemporaryDirectory(prefix='bt-text-') as t:
                 p=Path(t);(p/'request.json').write_text(json.dumps({'text':text,'source':source_lang},ensure_ascii=False),encoding='utf-8')
                 try:

@@ -32,7 +32,7 @@ JOB_PATH = '/translate/jobs'
 JOB_ROUTE = re.compile(r'^/translate/jobs/([0-9a-f]{48})(/result)?$')
 SAFE_HEADERS = {b'content-type', b'x-bt-mode', b'x-bt-changed', b'x-bt-provider',
                 b'x-bt-blocks-rendered', b'x-bt-blocks-skipped',
-                b'x-bt-blocks-unsafe'}
+                b'x-bt-blocks-unsafe', b'x-bt-warm'}
 TERMINAL = {'done', 'failed', 'cancelled'}
 
 
