@@ -18,7 +18,8 @@ class TranslateError(ProviderError):
 USER_AGENT_BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36"
 # Server-only configuration. Never include provider credentials in public source.
 GOOGLE_API_KEY = os.environ.get("LX_GOOGLE_TRANSLATE_KEY", "")
-GOOGLE_API_URL_BASE = "https://translate-pa.googleapis.com/v1"  # Base API URL
+GOOGLE_API_URL_BASE = "https://translate-pa.googleapis.com/v1"  # Configured-key API
+GOOGLE_FREE_TEXT_URL = "https://translate.googleapis.com/translate_a/single"
 
 
 class GoogleTranslateProviderPython:
@@ -35,6 +36,8 @@ class GoogleTranslateProviderPython:
             "Content-Type": "application/json+protobuf",
             "User-Agent": USER_AGENT_BROWSER,
         }
+        if not GOOGLE_API_KEY:
+            self.base_headers.pop("X-Goog-API-Key", None)
         self.fetch_opts = {"timeout": timeout}
         self.requests_session = requests.Session()
         self.requests_session.headers.update(self.base_headers)
@@ -76,6 +79,28 @@ class GoogleTranslateProviderPython:
             )
             raise ProviderError(f"Failed to decode JSON. Raw: {raw_text}")
 
+    def _translate_keyless(self, text, source, target):
+        """Use Google's public text service only when no operator key is configured."""
+        try:
+            response = self.requests_session.get(
+                GOOGLE_FREE_TEXT_URL,
+                params={"client": "gtx", "sl": source, "tl": target, "dt": "t", "q": text},
+                **self.fetch_opts,
+            )
+            if response.status_code >= 400:
+                raise ProviderError(f"HTTP {response.status_code}")
+            data = response.json()
+            if not isinstance(data, list) or not data or not isinstance(data[0], list):
+                raise ProviderError("Invalid Google Free response")
+            pieces = [segment[0] for segment in data[0]
+                      if isinstance(segment, list) and segment and isinstance(segment[0], str)]
+            answer = "".join(pieces)
+            if not answer.strip():
+                raise ProviderError("Empty Google Free translation")
+            return html.unescape(answer)
+        except (requests.exceptions.RequestException, ValueError) as e:
+            raise ProviderError("Google Free connection or response failed") from e
+
     def translate(
         self, text_list: List[str], target_language: str, source_language: str = "auto"
     ) -> Dict[str, any]:
@@ -96,6 +121,9 @@ class GoogleTranslateProviderPython:
             payload = [[[text_item], source_language, target_language], "wt_lib"]
 
             try:
+                if not GOOGLE_API_KEY:
+                    translations_result.append(self._translate_keyless(text_item, source_language, target_language))
+                    continue
                 response_data = self._request(method="POST", json_payload=payload)
 
                 extracted_text = None

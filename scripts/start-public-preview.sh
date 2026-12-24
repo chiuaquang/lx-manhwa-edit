@@ -49,4 +49,4 @@ export QT_QPA_PLATFORM=offscreen OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NU
 export XDG_RUNTIME_DIR="$state/runtime"
 mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
 cd "$repo/backend"
-exec "$venv/bin/python" -m uvicorn public_gateway:app --host 127.0.0.1 --port "${LX_PREVIEW_PORT:-7861}" --workers 1 --limit-concurrency 8
+exec "$venv/bin/python" -m uvicorn public_gateway:app --host 127.0.0.1 --port "${LX_PREVIEW_PORT:-7861}" --workers 1 --limit-concurrency 64

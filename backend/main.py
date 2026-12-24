@@ -259,7 +259,7 @@ def translate(image: UploadFile = File(...), authorization: str = Header(default
                 subprocess.run([os.getenv('BT_PYTHON',sys.executable),'-m','ballontranslator','--headless','--exec_dirs',str(folder),'--config',str(local_config)],cwd=root,input=b'exit\n',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=600,check=True,env=run_env)
                 write_progress('render')
             except (subprocess.SubprocessError,OSError,ValueError,TypeError,AttributeError) as exc:
-                logging.getLogger(__name__).error('Engine failure: %s', type(exc).__name__)
+                logging.getLogger(__name__).error('Engine failure: %s (exit=%s)', type(exc).__name__, getattr(exc, 'returncode', None))
                 raise HTTPException(502,'Engine failed or timed out')
             rendered = Image.new('RGB',source.size)
             background = Image.new('RGB',source.size) if editable else None
@@ -300,6 +300,7 @@ def translate(image: UploadFile = File(...), authorization: str = Header(default
                                 models=[None]
                                 if primary=='lama_large_512px':models.append('aot')
                                 elif primary=='aot':models.append('lama_large_512px')
+                                else:models.extend(['lama_large_512px','aot'])
                                 for alternative in models:
                                     candidate=retry_native_cleanup(original,clean_page,output.rejected_mask,
                                                                    settings,root,folder,550-(time.monotonic()-started),broad=True,alternative_model=alternative)
