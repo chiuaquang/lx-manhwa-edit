@@ -3,6 +3,7 @@ import requests
 import json
 import os
 import html # For html.unescape
+from concurrent.futures import ThreadPoolExecutor
 
 
 # --- exceptions ---
@@ -111,6 +112,26 @@ class GoogleTranslateProviderPython:
         """
         if not text_list:
             return {"lang": target_language, "translations": []}
+
+        # Free Google requests for independent OCR blocks can overlap network
+        # time. Limit to two connections per page, preserve exact block order,
+        # isolate failures and never share a requests.Session across threads.
+        if not GOOGLE_API_KEY and len(text_list)>1 and os.getenv('BT_LX_MOBILE_QUALITY')=='1':
+            unique=list(dict.fromkeys(t for t in text_list if t and t.strip()))
+            def translate_group(group):
+                client=GoogleTranslateProviderPython(timeout=self.fetch_opts['timeout'])
+                answers={}
+                try:
+                    for text in group:
+                        try:answers[text]=client._translate_keyless(text,source_language,target_language)
+                        except ProviderError:answers[text]=''
+                    return answers
+                finally:client.requests_session.close()
+            if len(unique)>1:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    pieces=list(pool.map(translate_group,(unique[::2],unique[1::2])))
+                answers={**pieces[0],**pieces[1]}
+                return {"lang":target_language,"translations":[answers.get(t,'') for t in text_list]}
 
         translations_result = []
         for text_item in text_list:

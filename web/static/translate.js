@@ -1,7 +1,7 @@
 // API client: the connection code is only the existing public gateway code,
 // never the server's private credential. No automatic paid-model fallback.
 export const PUBLIC_CODE='lx-manhwa-free-v1';
-const STAGES={queued:'Đang đợi máy chủ rảnh',starting:'Đang chuẩn bị',detect:'Nhận diện vùng chữ',ocr:'Đọc nguyên văn (OCR)',translate:'Dịch lời thoại',inpaint:'Xóa chữ gốc',refine:'Phục hồi nền khó',render:'Chèn chữ dịch',done:'Hoàn tất',failed:'Lỗi dịch'};
+const STAGES={upload:'Đang tải ảnh lên',queued:'Đang đợi máy chủ rảnh',starting:'Đang chuẩn bị',detect:'Nhận diện vùng chữ',ocr:'Đọc nguyên văn (OCR)',translate:'Dịch lời thoại',inpaint:'Xóa chữ gốc',refine:'Phục hồi nền khó',render:'Chèn chữ dịch',done:'Hoàn tất',failed:'Lỗi dịch'};
 export const stageLabel=stage=>STAGES[stage]??'Đang xử lý';
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export function isComplete(headers,blocks,mode='free'){
@@ -35,6 +35,34 @@ async function timedFetch(path,opts={},ms=30000,signal){
   finally{clearTimeout(timeout);signal?.removeEventListener('abort',abort)}
 }
 const auth={'Authorization':'Bearer '+PUBLIC_CODE};
+// XHR exposes real upload bytes. Keep elapsed time moving even before the
+// server accepts the job, and distinguish network upload from OCR.
+export function uploadJob(form,signal,started,onProgress){
+  alive(signal);
+  return new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();
+    let phase='upload',percent=0,settled=false;
+    const report=()=>onProgress(phase,Math.floor((Date.now()-started)/1000),phase==='upload'?percent:null);
+    const timer=setInterval(report,1000);
+    const finish=(error,result)=>{if(settled)return;settled=true;clearInterval(timer);signal?.removeEventListener('abort',abort);error?reject(error):resolve(result)};
+    const abort=()=>{xhr.abort();finish(new DOMException('Đã hủy','AbortError'))};
+    xhr.open('POST','/translate/jobs');
+    xhr.timeout=120000;
+    xhr.setRequestHeader('Authorization',auth.Authorization);
+    xhr.responseType='text';
+    xhr.upload.onprogress=e=>{if(e.lengthComputable){percent=Math.min(100,Math.floor(e.loaded/e.total*100));report()}};
+    xhr.upload.onload=()=>{phase='starting';report()};
+    xhr.onload=()=>{
+      if(xhr.responseText.length>4*1024*1024){finish(Error('Phản hồi upload quá lớn.'));return}
+      try{finish(null,new Response([204,205,304].includes(xhr.status)?null:xhr.responseText,{status:xhr.status,headers:{'Retry-After':xhr.getResponseHeader('Retry-After')||'10'}}))}catch(e){finish(e)};
+    };
+    xhr.onerror=xhr.ontimeout=()=>finish(Error('Mất kết nối khi tải ảnh lên máy chủ.'));
+    xhr.onabort=()=>finish(new DOMException('Đã hủy','AbortError'));
+    signal?.addEventListener('abort',abort,{once:true});
+    if(signal?.aborted){abort();return}
+    report();xhr.send(form);
+  });
+}
 export async function directRequest(path,formData){
   // A manual operation is one explicit action. No repeat of a potentially
   // accepted request after network interruption.
@@ -81,11 +109,11 @@ async function submitPage(page,{provider='google',source='auto',style='manhwa',d
     while(true){
       alive(signal);onProgress('starting',Math.floor((Date.now()-started)/1000));
       // Retry only an explicit 429 refusal, never a lost upload.
-      submission=await timedFetch('/translate/jobs',{method:'POST',headers:auth,body:form()},60000,signal);
+      submission=await uploadJob(form(),signal,started,onProgress);
       if(submission.status!==429)break;
       if(Date.now()-started>300000)throw new Error('Máy chủ bận quá 5 phút. Trang đã dịch được giữ nguyên.');
       const wait=Number(submission.headers.get('Retry-After'))||10;
-      onProgress('queued',Math.floor((Date.now()-started)/1000));await delay(Math.max(2,Math.min(30,wait))*1000)
+      for(let left=Math.max(2,Math.min(30,wait));left>0;left--){alive(signal);onProgress('queued',Math.floor((Date.now()-started)/1000));await delay(1000)}
     }
     if(submission.status!==202)throw new Error(errorFor(submission.status));
     const j=await submission.json();
@@ -105,7 +133,7 @@ async function submitPage(page,{provider='google',source='auto',style='manhwa',d
         disconnectedSince??=Date.now(); if(Date.now()-disconnectedSince>60000)throw new Error('Mất kết nối máy chủ quá lâu; tác vụ không được ghi nhận thành công.');
         onProgress('connection',Math.floor((Date.now()-started)/1000));await delay(4000);continue;
       }
-      onProgress(state.stage||stageLabel(state.state),state.elapsed_seconds??Math.floor((Date.now()-started)/1000));
+      onProgress(state.stage||stageLabel(state.state),Math.floor((Date.now()-started)/1000));
       if(state.state==='done')break;
       if(state.state==='failed'||state.state==='cancelled')throw new Error(errorFor(state.http_status||502));
       await delay(1500)

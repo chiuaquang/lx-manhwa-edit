@@ -1,7 +1,7 @@
 import {openDB,loadSeries,listChapters,createSeries,updateDictionary,createChapter,getChapter,savePage,renameChapter,importFiles,exportChapter,normalizeTitle} from './series.js?v=20261224-3';
 import {openEditor,renderTranslatedPage} from './editor.js?v=20261224-3';
 import {openFonts,selectedFont} from './fonts.js?v=20261224-3';
-import {translatePage,stageLabel,PRIVATE_PROVIDERS,directRequest} from './translate.js?v=20261224-7';
+import {translatePage,stageLabel,PRIVATE_PROVIDERS,directRequest} from './translate.js?v=20261224-8';
 const $=id=>document.getElementById(id);
 const view=$('view'),modal=$('modal'),modalForm=$('modal-form'),editorHost=$('editor');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -77,7 +77,7 @@ function chapterView(c){
 async function getCurrent(id){if(id==='quick'){if(!quick)throw Error('Phiên dịch nhanh chưa có ảnh.');return quick}return getChapter(db,id)}
 async function persistPage(c,i,result){const updated={...c.pages[i],...result};if(c.id==='quick'){quick.pages[i]=updated;return}
 await savePage(db,c.id,i,{preview:updated.preview,clean:updated.clean??null,blocks:updated.blocks||[],complete:!!updated.complete});c.pages[i]=updated}
-function liveProgress(done,total,index,stage,seconds){if(index!==lastPage){seenStage=new Set();lastPage=index}const canonical=stage==='refine'?'inpaint':stage;if(pipeline.some(([id])=>id===canonical))seenStage.add(canonical);if($('progress-title'))$('progress-title').textContent='Đang dịch trang '+(index+1)+'/'+total;if($('progress-count'))$('progress-count').textContent=pct(done,total)+'% · '+done+'/'+total;if($('progress-track'))$('progress-track').innerHTML=progress(done,total);if($('progress-stage'))$('progress-stage').textContent=(stage==='connection'?'Đang nối lại máy chủ':stageLabel(stage))+(seconds!=null?' · '+seconds+' giây':'');document.querySelectorAll('[data-stage]').forEach(row=>{const id=row.dataset.stage,current=id===canonical,seen=seenStage.has(id);row.classList.toggle('stage-active',current);row.classList.toggle('stage-seen',seen&&!current);row.querySelector('.stage-state').textContent=current?'Đang chạy':seen?'Đã ghi nhận':'Chờ'});if($('progress-file')&&chapter?.pages[index]){const p=chapter.pages[index],name=$('progress-file').querySelector('strong'),img=$('progress-file').querySelector('img');if(name.textContent!==p.name){name.textContent=p.name;img.src=blobUrl(p.original)}}}
+function liveProgress(done,total,index,stage,seconds,uploadPercent){if(index!==lastPage){seenStage=new Set();lastPage=index}const canonical=stage==='refine'?'inpaint':stage;if(pipeline.some(([id])=>id===canonical))seenStage.add(canonical);if($('progress-title'))$('progress-title').textContent='Đang dịch trang '+(index+1)+'/'+total;if($('progress-count'))$('progress-count').textContent=pct(done,total)+'% · '+done+'/'+total;if($('progress-track'))$('progress-track').innerHTML=progress(done,total);if($('progress-stage'))$('progress-stage').textContent=(stage==='connection'?'Đang nối lại máy chủ':stageLabel(stage))+(stage==='upload'&&uploadPercent!=null?' · '+uploadPercent+'%':'')+(seconds!=null?' · '+seconds+' giây':'');document.querySelectorAll('[data-stage]').forEach(row=>{const id=row.dataset.stage,current=id===canonical,seen=seenStage.has(id);row.classList.toggle('stage-active',current);row.classList.toggle('stage-seen',seen&&!current);row.querySelector('.stage-state').textContent=current?'Đang chạy':seen?'Đã ghi nhận':'Chờ'});if($('progress-file')&&chapter?.pages[index]){const p=chapter.pages[index],name=$('progress-file').querySelector('strong'),img=$('progress-file').querySelector('img');if(name.textContent!==p.name){name.textContent=p.name;img.src=blobUrl(p.original)}}}
 async function translateChapter(force=false){
  if(!chapter||busy)return;const c=chapter,targets=c.pages.map((_,i)=>i).filter(i=>force||!c.pages[i].complete);
  if(!targets.length)return toast('Chapter đã hoàn tất.');
@@ -91,12 +91,12 @@ async function translateChapter(force=false){
  // Queue at most one page ahead. The server still runs one heavy model;
  // overlap upload/download with inference and keep chapter ordering.
  const ahead=!PRIVATE_PROVIDERS[provider],pending=new Map(),accepted=new Set(),latest=new Map();let pos=0;
- const show=(p,stage,sec)=>{if(pos===p&&!controller.signal.aborted)liveProgress(c.pages.filter(x=>x.complete).length,c.pages.length,targets[p],stage,sec)};
+ const show=(p,stage,sec,percent)=>{if(pos===p&&!controller.signal.aborted)liveProgress(c.pages.filter(x=>x.complete).length,c.pages.length,targets[p],stage,sec,percent)};
  const launch=p=>{
    if(p>=targets.length||pending.has(p)||controller.signal.aborted)return;
    const i=targets[p];
    const promise=translatePage(c.pages[i],opts,{signal:controller.signal,renderTranslatedPage,
-     onProgress:(stage,sec)=>{latest.set(p,[stage,sec]);show(p,stage,sec)},
+     onProgress:(stage,sec,percent)=>{latest.set(p,[stage,sec,percent]);show(p,stage,sec,percent)},
      onAccepted:()=>{accepted.add(p);if(ahead&&p===pos)launch(p+1)}
    }).then(result=>({result}),error=>({error}));
    pending.set(p,promise);
